@@ -1,0 +1,70 @@
+@TaskPlanerApi_HostAddress = http://localhost:5172
+
+GET {{TaskPlanerApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+POST http://localhost:8080/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "test@test.pl",
+  "password": "123456"
+}
+
+###
+
+POST http://localhost:8080/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "test@test.pl",
+  "password": "123456"
+}
+
+###
+
+POST http://localhost:8080/api/tasks
+Content-Type: application/json
+
+{
+  "title": "Oddać projekt",
+  "description": "Przygotować wersję końcową aplikacji",
+  "taskDate": "2026-03-21T00:00:00",
+  "userId": 1
+}
+
+###
+
+GET http://localhost:8080/api/tasks/user/1
+
+###
+
+GET http://localhost:8080/api/tasks/by-date?userId=1&date=2026-03-20
+
+###
+
+GET http://localhost:8080/api/tasks/ping
+
+###
+
+PUT http://localhost:8080/api/tasks/1/status
+Content-Type: application/json
+
+{
+  "isDone": true
+}
+
+###
+
+GET http://localhost:8080/api/tasks/user/1
+
+###
+
+DELETE http://localhost:8080/api/tasks/3
+
+
+###
+
+GET http://localhost:8080/api/tasks/upcoming/1
