@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../widgets/calendar_widget.dart';
 import '../models/task_item.dart';
+import '../services/auth_service.dart';
+import '../services/task_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,8 +15,9 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _selectedDay = DateTime.now();
   final List<TaskItem> _guestTasks = [
     TaskItem(
-      title: 'Oddać projekt',
-      description: 'Wysłać końcową wersję aplikacji',
+      title: 'Aby przetestować aplikację:',
+      description:
+          'Zaloguj się na konto testowe: Login: test@123, hasło: Test123!!',
       taskDate: DateTime.now(),
     ),
     TaskItem(
@@ -23,17 +26,27 @@ class _HomeScreenState extends State<HomeScreen> {
       taskDate: DateTime.now().add(const Duration(days: 1)),
     ),
     TaskItem(
-      title: 'Nauka Fluttera',
-      description: 'Poćwiczyć layout i widgety',
+      title: 'Lub załóż nowe konto',
+      description: 'Klikając przycisk u góry po prawej: Rejestracja',
       taskDate: DateTime.now(),
     ),
   ];
+
+  final List<TaskItem> _userTasks = [];
+
+  final AuthService _authService = AuthService();
+
+  final TaskService _taskService = TaskService();
 
   void _onDaySelected(DateTime day) {
     setState(() {
       _selectedDay = day;
     });
   }
+
+  bool _isLoggedIn = false;
+  String? _loggedInUserEmail;
+  int? _loggedInUserId;
 
   void _showAddTaskDialog() {
     final titleController = TextEditingController();
@@ -67,24 +80,258 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const Text('Anuluj'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 if (titleController.text.isEmpty) return;
 
-                setState(() {
-                  _guestTasks.add(
-                    TaskItem(
-                      title: titleController.text,
-                      description: descriptionController.text.isEmpty
-                          ? null
-                          : descriptionController.text,
-                      taskDate: _selectedDay,
-                    ),
-                  );
-                });
+                final description = descriptionController.text.isEmpty
+                    ? null
+                    : descriptionController.text;
 
-                Navigator.pop(context);
+                if (_isLoggedIn && _loggedInUserId != null) {
+                  final success = await _taskService.createTask(
+                    title: titleController.text,
+                    description: description,
+                    taskDate: _selectedDay,
+                    userId: _loggedInUserId!,
+                  );
+
+                  if (!mounted) return;
+
+                  if (success) {
+                    await _loadUserTasks();
+                    Navigator.pop(context);
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Nie udało się zapisać zadania do bazy.'),
+                      ),
+                    );
+                  }
+                } else {
+                  setState(() {
+                    _guestTasks.add(
+                      TaskItem(
+                        title: titleController.text,
+                        description: description,
+                        taskDate: _selectedDay,
+                      ),
+                    );
+                  });
+
+                  Navigator.pop(context);
+                }
               },
               child: const Text('Dodaj'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showLoginDialog() {
+    final emailController = TextEditingController();
+    final passwordController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Logowanie'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: emailController,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Hasło'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+              },
+              child: const Text('Anuluj'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  final email = emailController.text.trim();
+
+                  final userData = await _authService.login(
+                    email,
+                    passwordController.text,
+                  );
+
+                  if (!mounted) return;
+
+                  Navigator.pop(context);
+
+                  if (userData != null) {
+                    setState(() {
+                      _isLoggedIn = true;
+                      _loggedInUserEmail = userData['email'];
+                      _loggedInUserId = userData['id'];
+                    });
+
+                    await _loadUserTasks();
+                  }
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        userData != null
+                            ? 'Logowanie udane'
+                            : 'Nieprawidłowy email lub hasło',
+                      ),
+                    ),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+
+                  Navigator.pop(context);
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Błąd połączenia z bazą danych.'),
+                    ),
+                  );
+                }
+              },
+
+              child: const Text('Zaloguj'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _loadUserTasks() async {
+    if (_loggedInUserId == null) return;
+
+    final tasks = await _taskService.getUserTasks(_loggedInUserId!);
+
+    setState(() {
+      _userTasks
+        ..clear()
+        ..addAll(tasks);
+    });
+  }
+
+  void _showRegisterDialog() {
+    final emailController = TextEditingController();
+    final passwordController = TextEditingController();
+    final confirmPasswordController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Rejestracja'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: emailController,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Hasło'),
+              ),
+              TextField(
+                controller: confirmPasswordController,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Powtórz hasło'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+              },
+              child: const Text('Anuluj'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final email = emailController.text.trim();
+                final password = passwordController.text;
+                final confirmPassword = confirmPasswordController.text;
+
+                if (!email.contains('@')) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Podaj poprawny adres email.'),
+                    ),
+                  );
+                  return;
+                }
+
+                final hasMinLength = password.length >= 8;
+                final hasUpperCase = password.contains(RegExp(r'[A-Z]'));
+                final hasDigit = password.contains(RegExp(r'[0-9]'));
+                final hasSpecialChar = password.contains(
+                  RegExp(r'[!@#$%^&*(),.?":{}|<>_\-\\/\[\]=+~`]'),
+                );
+
+                if (!hasMinLength ||
+                    !hasUpperCase ||
+                    !hasDigit ||
+                    !hasSpecialChar) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Hasło musi mieć minimum 8 znaków, wielką literę, cyfrę i znak specjalny.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+
+                if (password != confirmPassword) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Hasła nie są takie same.')),
+                  );
+                  return;
+                }
+
+                try {
+                  final errorMessage = await _authService.register(
+                    email,
+                    password,
+                  );
+
+                  if (!mounted) return;
+
+                  Navigator.pop(context);
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(errorMessage ?? 'Rejestracja udana'),
+                    ),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+
+                  Navigator.pop(context);
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Błąd połączenia z backendem'),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Zarejestruj'),
             ),
           ],
         );
@@ -97,11 +344,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<TaskItem> get selectedDayTasks {
-    return _guestTasks.where((task) {
+    return currentTasks.where((task) {
       return task.taskDate.year == _selectedDay.year &&
           task.taskDate.month == _selectedDay.month &&
           task.taskDate.day == _selectedDay.day;
     }).toList();
+  }
+
+  List<TaskItem> get currentTasks {
+    return _isLoggedIn ? _userTasks : _guestTasks;
   }
 
   @override
@@ -110,8 +361,35 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('TaskPlanner'),
         actions: [
-          TextButton(onPressed: () {}, child: const Text('Logowanie')),
-          TextButton(onPressed: () {}, child: const Text('Rejestracja')),
+          if (!_isLoggedIn) ...[
+            TextButton(
+              onPressed: _showLoginDialog,
+              child: const Text('Logowanie'),
+            ),
+            TextButton(
+              onPressed: _showRegisterDialog,
+              child: const Text('Rejestracja'),
+            ),
+          ] else ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8.0),
+              child: Center(
+                child: Text(
+                  _loggedInUserEmail ?? '',
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  _isLoggedIn = false;
+                  _loggedInUserEmail = null;
+                });
+              },
+              child: const Text('Wyloguj'),
+            ),
+          ],
           const SizedBox(width: 8),
         ],
       ),
@@ -125,7 +403,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.all(16.0),
                     child: CalendarWidget(
                       onDaySelected: _onDaySelected,
-                      tasks: _guestTasks,
+                      tasks: currentTasks,
                     ),
                   ),
                   Container(
@@ -163,10 +441,79 @@ class _HomeScreenState extends State<HomeScreen> {
                                 subtitle: task.description != null
                                     ? Text(task.description!)
                                     : null,
-                                trailing: Icon(
-                                  task.isDone
-                                      ? Icons.check_circle
-                                      : Icons.radio_button_unchecked,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: Icon(
+                                        task.isDone
+                                            ? Icons.check_circle
+                                            : Icons.radio_button_unchecked,
+                                        color: task.isDone
+                                            ? Colors.blue
+                                            : Colors.grey,
+                                      ),
+                                      onPressed: () async {
+                                        if (_isLoggedIn && task.id != null) {
+                                          final success = await _taskService
+                                              .updateTaskStatus(
+                                                taskId: task.id!,
+                                                isDone: !task.isDone,
+                                              );
+
+                                          if (success) {
+                                            await _loadUserTasks();
+                                          } else {
+                                            if (!mounted) return;
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Nie udało się zaktualizować statusu zadania.',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } else {
+                                          setState(() {
+                                            task.isDone = !task.isDone;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.delete,
+                                        color: Colors.red,
+                                      ),
+                                      onPressed: () async {
+                                        if (_isLoggedIn && task.id != null) {
+                                          final success = await _taskService
+                                              .deleteTask(task.id!);
+
+                                          if (success) {
+                                            await _loadUserTasks();
+                                          } else {
+                                            if (!mounted) return;
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Nie udało się usunąć zadania.',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } else {
+                                          setState(() {
+                                            _guestTasks.remove(task);
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -219,10 +566,81 @@ class _HomeScreenState extends State<HomeScreen> {
                                     subtitle: task.description != null
                                         ? Text(task.description!)
                                         : null,
-                                    trailing: Icon(
-                                      task.isDone
-                                          ? Icons.check_circle
-                                          : Icons.radio_button_unchecked,
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          icon: Icon(
+                                            task.isDone
+                                                ? Icons.check_circle
+                                                : Icons.radio_button_unchecked,
+                                            color: task.isDone
+                                                ? Colors.blue
+                                                : Colors.grey,
+                                          ),
+                                          onPressed: () async {
+                                            if (_isLoggedIn &&
+                                                task.id != null) {
+                                              final success = await _taskService
+                                                  .updateTaskStatus(
+                                                    taskId: task.id!,
+                                                    isDone: !task.isDone,
+                                                  );
+
+                                              if (success) {
+                                                await _loadUserTasks();
+                                              } else {
+                                                if (!mounted) return;
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      'Nie udało się zaktualizować statusu zadania.',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            } else {
+                                              setState(() {
+                                                task.isDone = !task.isDone;
+                                              });
+                                            }
+                                          },
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.delete,
+                                            color: Colors.red,
+                                          ),
+                                          onPressed: () async {
+                                            if (_isLoggedIn &&
+                                                task.id != null) {
+                                              final success = await _taskService
+                                                  .deleteTask(task.id!);
+
+                                              if (success) {
+                                                await _loadUserTasks();
+                                              } else {
+                                                if (!mounted) return;
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      'Nie udało się usunąć zadania.',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            } else {
+                                              setState(() {
+                                                _guestTasks.remove(task);
+                                              });
+                                            }
+                                          },
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 );
@@ -239,7 +657,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.all(16.0),
                     child: CalendarWidget(
                       onDaySelected: _onDaySelected,
-                      tasks: _guestTasks,
+                      tasks: currentTasks,
                     ),
                   ),
                 ),
