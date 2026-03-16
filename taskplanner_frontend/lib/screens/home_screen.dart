@@ -21,8 +21,8 @@ class _HomeScreenState extends State<HomeScreen> {
       taskDate: DateTime.now(),
     ),
     TaskItem(
-      title: 'Zakupy',
-      description: 'Kupić mleko i chleb',
+      title: 'Aplikacje można też przetestować',
+      description: 'bez logowania, wtedy zadania nie zostaną zapisane',
       taskDate: DateTime.now().add(const Duration(days: 1)),
     ),
     TaskItem(

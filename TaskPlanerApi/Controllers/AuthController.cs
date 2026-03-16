@@ -43,7 +43,7 @@ public class AuthController : ControllerBase
         var user = new User
         {
             Email = dto.Email,
-            PasswordHash = dto.Password
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password)
         };
 
         _context.Users.Add(user);
@@ -62,7 +62,7 @@ public class AuthController : ControllerBase
             return Unauthorized("Nieprawidłowy email lub hasło.");
         }
 
-        if (user.PasswordHash != dto.Password)
+        if (!BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash))
         {
             return Unauthorized("Nieprawidłowy email lub hasło.");
         }
